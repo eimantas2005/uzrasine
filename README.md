@@ -20,17 +20,16 @@ Projekto aplanko pavadinimas `kmi` paliktas iš ankstesnės užduoties.
 
 ## Kaip veikia
 
-- Įvedus pavadinimą ir tekstą, „Pridėti“ įtraukia užrašą į masyvą.
-- Angular `@for` atvaizduoja masyvo užrašus puslapyje.
-- „Ištrinti“ pašalina pasirinktą užrašą pagal jo indeksą.
-- `localStorage` išsaugo sąrašą naršyklėje po kiekvieno pakeitimo.
-- `ngOnInit()` perskaito užrašus atidarius ar perkrovus puslapį.
+- Užrašai saugomi Firebase Realtime Database kelyje `uzrasai`.
+- `ngOnInit()` klausosi duomenų bazės ir atnaujina sąrašą puslapyje.
+- Įvedus pavadinimą ir tekstą, „Pridėti“ sukuria naują užrašą.
+- „Redaguoti“ įkelia pasirinktą užrašą į formą, o „Išsaugoti“ atnaujina tą patį įrašą.
+- „Atšaukti“ nutraukia redagavimą. „Ištrinti“ pašalina užrašą iš duomenų bazės.
 - `[(ngModel)]` susieja formos laukus su komponento kintamaisiais.
-- `JSON.stringify()` paverčia masyvą tekstu, o `JSON.parse()` atkuria masyvą.
 
-Pagrindinis failas: `src/app/app.component.ts`. Jame yra HTML šablonas, CSS ir TypeScript logika, kaip ir ankstesnėje KMI aplikacijoje.
+Pagrindinis failas: `src/app/app.component.ts`. Jame yra Firebase konfigūracija, HTML šablonas, CSS ir TypeScript logika.
 
-Užrašai išlieka toje pačioje naršyklėje tuo pačiu adresu. Išvalius naršyklės svetainės duomenis, jie pašalinami. Duomenų bazė ar papildomas serveris nenaudojami.
+Firebase konsolėje Realtime Database taisyklės turi leisti skaityti ir rašyti kelią `uzrasai`.
 
 ## Kompiliavimas
 

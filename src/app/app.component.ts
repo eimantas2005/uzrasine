@@ -1,9 +1,25 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CommonModule } from '@angular/common';
+import { initializeApp } from 'firebase/app';
+import { getDatabase, onValue, push, ref, remove, update } from 'firebase/database';
 
-// Aprašome, kokius duomenis turi vienas užrašas.
+// Konfigūracija iš Firebase konsolės. databaseURL pridedamas Realtime Database adresui.
+const firebaseConfig = {
+  apiKey: 'AIzaSyATs076LGh-s9Q5Kc2blrwnFUSm5wL_gCY',
+  authDomain: 'uzrasine-f94c1.firebaseapp.com',
+  databaseURL: 'https://uzrasine-f94c1-default-rtdb.europe-west1.firebasedatabase.app',
+  projectId: 'uzrasine-f94c1',
+  storageBucket: 'uzrasine-f94c1.firebasestorage.app',
+  messagingSenderId: '560021202850',
+  appId: '1:560021202850:web:da34ee46fa54ef394ff4fb'
+};
+
+const programa = initializeApp(firebaseConfig);
+const duomenuBaze = getDatabase(programa);
+const uzrasuNuoroda = ref(duomenuBaze, 'uzrasai');
+
 interface Uzrasas {
+  id: string;
   pavadinimas: string;
   tekstas: string;
 }
@@ -11,15 +27,19 @@ interface Uzrasas {
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule],
   template: `
     <main class="langelis">
       <header class="antraste">
         <h1>Mano užrašai</h1>
-        <p class="paaiskinimas">Užrašai saugomi šioje naršyklėje.</p>
+        <p class="paaiskinimas">Užrašai saugomi Firebase duomenų bazėje.</p>
       </header>
 
-      <form class="forma" (ngSubmit)="pridetiUzrasa()">
+      <form class="forma" (ngSubmit)="issaugotiUzrasa()">
+        @if (redaguojamasId) {
+          <p class="paaiskinimas">Redaguojate pasirinktą užrašą.</p>
+        }
+
         <label for="pavadinimas">Pavadinimas</label>
         <input
           id="pavadinimas"
@@ -36,27 +56,47 @@ interface Uzrasas {
           [(ngModel)]="tekstas"
           required></textarea>
 
-        <button type="submit">Pridėti</button>
+        <div class="mygtukai">
+          <button type="submit">{{ redaguojamasId ? 'Išsaugoti' : 'Pridėti' }}</button>
+          @if (redaguojamasId) {
+            <button type="button" class="atsaukti" (click)="atsaukti()">Atšaukti</button>
+          }
+        </div>
       </form>
 
       <p class="klaida" role="status">{{ klaida }}</p>
 
       <h2>Išsaugoti užrašai</h2>
 
-      <p class="tuscia" *ngIf="uzrasai.length === 0">Užrašų dar nėra.</p>
+      @if (kraunama) {
+        <p class="tuscia">Kraunami užrašai...</p>
+      } @else if (nuskaityta && uzrasai.length === 0) {
+        <p class="tuscia">Užrašų dar nėra.</p>
+      }
 
       <ul>
-          <li class="uzrasas" *ngFor="let uzrasas of uzrasai; let i = index">
+        @for (uzrasas of uzrasai; track uzrasas.id) {
+          <li class="uzrasas" [class.aktyvus]="uzrasas.id === redaguojamasId">
             <h3>{{ uzrasas.pavadinimas }}</h3>
             <p>{{ uzrasas.tekstas }}</p>
-            <button
-              type="button"
-              class="trinti"
-              [attr.aria-label]="'Ištrinti užrašą: ' + uzrasas.pavadinimas"
-              (click)="istrintiUzrasa(i)">
-              Ištrinti
-            </button>
+            <div class="mygtukai">
+              <button
+                type="button"
+                class="redaguoti"
+                [attr.aria-label]="'Redaguoti užrašą: ' + uzrasas.pavadinimas"
+                (click)="pradetiRedagavima(uzrasas)">
+                Redaguoti
+              </button>
+              <button
+                type="button"
+                class="trinti"
+                [attr.aria-label]="'Ištrinti užrašą: ' + uzrasas.pavadinimas"
+                (click)="istrintiUzrasa(uzrasas.id)">
+                Ištrinti
+              </button>
+            </div>
           </li>
+        }
       </ul>
     </main>
   `,
@@ -126,6 +166,12 @@ interface Uzrasas {
 
     textarea { resize: vertical; }
 
+    .mygtukai {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     button {
       padding: 10px 20px;
       border: none;
@@ -143,7 +189,8 @@ interface Uzrasas {
       outline-offset: 3px;
     }
 
-    .paaiskinimas { margin: 0; color: #5d6b62; font-size: 14px; }
+    .paaiskinimas { margin: 0 0 12px; color: #5d6b62; font-size: 14px; }
+    .antraste .paaiskinimas { margin: 0; }
     .klaida { color: #a32222; }
     .klaida:empty { display: none; }
     .tuscia { color: #5d6b62; }
@@ -159,8 +206,13 @@ interface Uzrasas {
       overflow-wrap: anywhere;
     }
 
+    .uzrasas.aktyvus { outline: 2px solid #3f6f55; }
     .uzrasas h3 { margin: 0 0 8px; }
     .uzrasas p { margin: 0 0 12px; white-space: pre-wrap; }
+    .redaguoti { background: #8a6a2f; }
+    .redaguoti:hover { background: #6f5425; }
+    .atsaukti { background: #5d6b62; }
+    .atsaukti:hover { background: #46514a; }
     .trinti { background: #b92b35; }
     .trinti:hover { background: #96212a; }
 
@@ -170,39 +222,58 @@ interface Uzrasas {
     }
   `]
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   pavadinimas = '';
   tekstas = '';
   klaida = '';
+  kraunama = true;
+  nuskaityta = false;
+  redaguojamasId: string | null = null;
   uzrasai: Uzrasas[] = [];
 
-  // Šiuo raktu randame užrašus naršyklės saugykloje.
-  private saugyklosRaktas = 'mano-angular-uzrasai';
+  private atjungti?: () => void;
 
-  // Paleidus komponentą atkuriame išsaugotą sąrašą.
+  constructor(private zona: NgZone) {}
+
   ngOnInit() {
-    try {
-      const issaugoti = localStorage.getItem(this.saugyklosRaktas);
+    this.atjungti = onValue(uzrasuNuoroda, (snapshot) => {
+      const sarasas: Uzrasas[] = [];
 
-      if (issaugoti !== null) {
-        const duomenys = JSON.parse(issaugoti);
+      snapshot.forEach((vaikas) => {
+        const reiksme = vaikas.val();
 
-        if (!Array.isArray(duomenys) || !duomenys.every(uzrasas =>
-          uzrasas !== null &&
-          typeof uzrasas.pavadinimas === 'string' &&
-          typeof uzrasas.tekstas === 'string'
-        )) {
-          throw new Error('Netinkami užrašų duomenys');
+        if (
+          reiksme !== null &&
+          typeof reiksme.pavadinimas === 'string' &&
+          typeof reiksme.tekstas === 'string' &&
+          vaikas.key !== null
+        ) {
+          sarasas.push({
+            id: vaikas.key,
+            pavadinimas: reiksme.pavadinimas,
+            tekstas: reiksme.tekstas
+          });
         }
+      });
 
-        this.uzrasai = duomenys;
-      }
-    } catch {
-      this.klaida = 'Nepavyko perskaityti išsaugotų užrašų.';
-    }
+      this.zona.run(() => {
+        this.uzrasai = sarasas;
+        this.kraunama = false;
+        this.nuskaityta = true;
+      });
+    }, () => {
+      this.zona.run(() => {
+        this.kraunama = false;
+        this.klaida = 'Nepavyko nuskaityti užrašų. Duomenų bazės taisyklės turi leisti skaityti.';
+      });
+    });
   }
 
-  pridetiUzrasa() {
+  ngOnDestroy() {
+    this.atjungti?.();
+  }
+
+  async issaugotiUzrasa() {
     const pavadinimas = this.pavadinimas.trim();
     const tekstas = this.tekstas.trim();
 
@@ -211,33 +282,45 @@ export class AppComponent implements OnInit {
       return;
     }
 
-    const naujasUzrasas: Uzrasas = { pavadinimas, tekstas };
-    const naujasSarasas = this.uzrasai.slice();
-    naujasSarasas.push(naujasUzrasas);
+    try {
+      if (this.redaguojamasId) {
+        await update(ref(duomenuBaze, `uzrasai/${this.redaguojamasId}`), { pavadinimas, tekstas });
+      } else {
+        await push(uzrasuNuoroda, { pavadinimas, tekstas });
+      }
 
-    if (this.issaugotiUzrasus(naujasSarasas)) {
       this.pavadinimas = '';
       this.tekstas = '';
+      this.redaguojamasId = null;
+      this.klaida = '';
+    } catch {
+      this.klaida = 'Nepavyko išsaugoti užrašo. Duomenų bazės taisyklės turi leisti rašyti.';
     }
   }
 
-  istrintiUzrasa(indeksas: number) {
-    const naujasSarasas = this.uzrasai.slice();
-    naujasSarasas.splice(indeksas, 1);
-    this.issaugotiUzrasus(naujasSarasas);
+  pradetiRedagavima(uzrasas: Uzrasas) {
+    this.redaguojamasId = uzrasas.id;
+    this.pavadinimas = uzrasas.pavadinimas;
+    this.tekstas = uzrasas.tekstas;
+    this.klaida = '';
   }
 
-  // JSON.stringify masyvą paverčia tekstu, kurį priima localStorage.
-  // Sąrašą atnaujiname tik tada, kai išsaugoti pavyksta.
-  private issaugotiUzrasus(naujasSarasas: Uzrasas[]): boolean {
+  atsaukti() {
+    this.redaguojamasId = null;
+    this.pavadinimas = '';
+    this.tekstas = '';
+    this.klaida = '';
+  }
+
+  async istrintiUzrasa(id: string) {
     try {
-      localStorage.setItem(this.saugyklosRaktas, JSON.stringify(naujasSarasas));
-      this.uzrasai = naujasSarasas;
-      this.klaida = '';
-      return true;
+      await remove(ref(duomenuBaze, `uzrasai/${id}`));
+
+      if (this.redaguojamasId === id) {
+        this.atsaukti();
+      }
     } catch {
-      this.klaida = 'Nepavyko išsaugoti. Naršyklės saugykla neprieinama arba pilna.';
-      return false;
+      this.klaida = 'Nepavyko ištrinti užrašo. Duomenų bazės taisyklės turi leisti rašyti.';
     }
   }
 }
